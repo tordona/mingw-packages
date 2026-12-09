@@ -24,9 +24,9 @@ sha256sums=('88b58dd760609372701087e25557ada9f7c6d973306c017067c5dcaf9e2c9710'
 options=('libtool' 'staticlibs')
 
 prepare() {
-  sed -i "s/@PACKAGE@/${_realname}-${pkgver}/g" "configure.ac.patch"
+  sed -i "s/@PACKAGE@/${_archive}/g" "configure.ac.patch"
 
-  cd "${srcdir}"/${_realname}-${pkgver}
+  cd "${srcdir}"/${_archive}
   patch -p1 -i "${srcdir}"/001-no-undefined.patch
   patch -p1 -i "${srcdir}"/configure.ac.patch
   autoreconf -fiv
@@ -35,7 +35,7 @@ prepare() {
 build() {
   mkdir -p "${srcdir}/build-${MSYSTEM}" && cd "${srcdir}/build-${MSYSTEM}"
 
-  ../${_realname}-${pkgver}/configure \
+  ../${_archive}/configure \
     --prefix=${MINGW_PREFIX} \
     --enable-static \
     --enable-shared \
@@ -48,6 +48,6 @@ package() {
   cd "${srcdir}/build-${MSYSTEM}"
   make -j1 DESTDIR="${pkgdir}" install
 
-  install -Dm644 "${srcdir}"/${_realname}-${pkgver}/COPYING \
+  install -Dm644 "${srcdir}"/${_archive}/COPYING \
   "${pkgdir}"${MINGW_PREFIX}/share/licenses/${_realname}/LICENSE
 }
