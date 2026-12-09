@@ -69,6 +69,9 @@ prepare() {
 }
 
 build() {
+  CFLAGS="${CFLAGS/__USE_MINGW_ANSI_STDIO=1/__USE_MINGW_ANSI_STDIO=0}"
+  CXXFLAGS="${CXXFLAGS/__USE_MINGW_ANSI_STDIO=1/__USE_MINGW_ANSI_STDIO=0}"
+
   local -a _static_flags=(
     -DGIO_STATIC_COMPILATION
     -DGLIB_STATIC_COMPILATION
@@ -99,6 +102,7 @@ build() {
 
   CFLAGS+=" ${_static_flags[@]}" \
   CXXFLAGS+=" ${_static_flags[@]}" \
+  
   MSYS2_ARG_CONV_EXCL="--prefix=" \
   meson setup \
     "${_meson_opts[@]}" \
