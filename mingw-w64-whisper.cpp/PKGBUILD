@@ -4,7 +4,7 @@ _realname=whisper.cpp
 pkgbase=mingw-w64-${_realname}
 pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}")
 epoch=1
-pkgver=1.9.5.r258.g4da27c41c
+pkgver=1.9.6.r184.g197887742
 pkgrel=1
 pkgdesc="Port of OpenAI's Whisper model in C/C++ (mingw-w64)"
 arch=('any')
@@ -31,11 +31,11 @@ makedepends=(
   "${MINGW_PACKAGE_PREFIX}-spirv-headers"
   #"git"
 )
-_commit=4da27c41cebadb3cbbcd2563e9c7cbc8d84bdcad
+_commit=197887742188b0ca0368e350b6815e57a80e1375
 source=("git+https://github.com/ggml-org/whisper.cpp#commit=${_commit}"
 #source=("https://github.com/ggml-org/whisper.cpp/archive/v${pkgver}/${_realname}-${pkgver}.tar.gz"
         "whisper.pc.in.patch")
-sha256sums=('716b431231d939110af7e0cec83c488766d9b359921fa74df365662623c7131e'
+sha256sums=('24537eadd32dc743e864ad3ed6249e7e7113953d2670e9931e6fe0b1e98b7461'
             'b5fbe2062f1ff53d0f6c504039fa7f7aa2caa7cdedde956e2e2f2a2559f965ab')
 
 pkgver() {
