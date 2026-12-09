@@ -7,7 +7,7 @@ pkgver=2026.4
 pkgrel=2
 pkgdesc="Collection of tools, libraries and tests for shader compilation (mingw-w64)"
 arch=('any')
-mingw_arch=('mingw64' 'ucrt64' 'clang64' 'clangarm64')
+mingw_arch=('ucrt64' 'clang64' 'clangarm64')
 url="https://github.com/google/shaderc"
 msys2_references=(
   'archlinux: shaderc'

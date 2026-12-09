@@ -7,7 +7,7 @@ pkgver=4.0
 pkgrel=1
 pkgdesc="A high quality MPEG Audio Layer III (MP3) encoder (mingw-w64)"
 arch=('any')
-mingw_arch=('mingw32' 'mingw64' 'ucrt64' 'clang64' 'clangarm64')
+mingw_arch=('mingw32' 'ucrt64' 'clang64' 'clangarm64')
 url="https://lame.sourceforge.io/"
 msys2_references=(
   "cpe: cpe:/a:lame_project:lame"
@@ -16,9 +16,7 @@ license=("LGPL")
 makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
              "${MINGW_PACKAGE_PREFIX}-ncurses"
              "${MINGW_PACKAGE_PREFIX}-autotools"
-              $( [[ "${CARCH}" != "i686" \
-                && "${CARCH}" != "x86_64" ]] \
-                || echo "${MINGW_PACKAGE_PREFIX}-nasm" ))
+              $([[ "${CARCH}" == "aarch64" ]] || echo "${MINGW_PACKAGE_PREFIX}-nasm" ))
 depends=("${MINGW_PACKAGE_PREFIX}-libiconv"
          "${MINGW_PACKAGE_PREFIX}-mpg123")
 source=("https://downloads.sourceforge.net/${_realname}/${_realname}-${pkgver}.tar.gz"
@@ -58,9 +56,7 @@ build() {
     --target=${MINGW_CHOST} \
     --enable-shared \
     --enable-static \
-    $( [[ "${CARCH}" != "i686" \
-      && "${CARCH}" != "x86_64" ]] \
-      || echo "--enable-nasm")
+    $([[ "${CARCH}" == "aarch64" ]] || echo "--enable-nasm")
   make
 }
 
