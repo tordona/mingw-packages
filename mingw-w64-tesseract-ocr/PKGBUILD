@@ -18,10 +18,8 @@ msys2_references=(
 license=("spdx:Apache-2.0")
 depends=(
   "${MINGW_PACKAGE_PREFIX}-cc-libs"
-  "${MINGW_PACKAGE_PREFIX}-curl"
   "${MINGW_PACKAGE_PREFIX}-icu"
   "${MINGW_PACKAGE_PREFIX}-leptonica"
-  "${MINGW_PACKAGE_PREFIX}-libarchive"
   "${MINGW_PACKAGE_PREFIX}-omp"
 )
 makedepends=(
@@ -68,6 +66,8 @@ build() {
     -DCMAKE_INSTALL_PREFIX=${MINGW_PREFIX}
     -DOPENMP_BUILD=ON
     -DUSE_SYSTEM_ICU=ON
+    -DDISABLE_CURL=ON
+    -DDISABLE_ARCHIVE=ON
     -DENABLE_PRECOMPILED_HEADERS=OFF
     -S tesseract-${pkgver}
   )
@@ -80,21 +80,21 @@ build() {
   MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
     cmake -Wno-author \
       "${_cmake_opts[@]}" \
-      -DBUILD_TRAINING_TOOLS=OFF \
-      -DBUILD_SHARED_LIBS=OFF \
-      -B build-${MSYSTEM}-static
-
-  cmake --build build-${MSYSTEM}-static
-
-  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
-    cmake -Wno-author \
-      "${_cmake_opts[@]}" \
       -DCMAKE_DLL_NAME_WITH_SOVERSION=ON \
       -DBUILD_TRAINING_TOOLS=ON \
       -DBUILD_SHARED_LIBS=ON \
       -B build-${MSYSTEM}-shared
 
   cmake --build build-${MSYSTEM}-shared
+
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
+    cmake -Wno-author \
+      "${_cmake_opts[@]}" \
+      -DBUILD_TRAINING_TOOLS=OFF \
+      -DBUILD_SHARED_LIBS=OFF \
+      -B build-${MSYSTEM}-static
+
+  cmake --build build-${MSYSTEM}-static
 }
 
 check() {
@@ -103,13 +103,20 @@ check() {
 }
 
 package() {
-  DESTDIR="${pkgdir}" cmake --install build-${MSYSTEM}-static
   DESTDIR="${pkgdir}" cmake --install build-${MSYSTEM}-shared
+  DESTDIR="${pkgdir}" cmake --install build-${MSYSTEM}-static
 
   install -Dm644 "${srcdir}"/osd.traineddata "${pkgdir}"${MINGW_PREFIX}/share/tessdata/osd.traineddata
 
   install -Dm644 "${srcdir}"/tesseract-${pkgver}/LICENSE \
     "${pkgdir}"${MINGW_PREFIX}/share/licenses/${_realname}/LICENSE
+
+  # Fix pkg-config for static linking
+  if [[ ${MSYSTEM} == CLANG* ]]; then
+    sed -i 's|^Libs\.private:.*|Libs.private: -lc++ -lomp -lws2_32|' "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/tesseract.pc"
+  else
+    sed -i 's|^Libs\.private:.*|Libs.private: -lstdc++ -lgomp -lws2_32|' "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/tesseract.pc"
+  fi
 
   # Fix CMake files
   local PREFIX_WIN=$(cygpath -wm ${MINGW_PREFIX})
