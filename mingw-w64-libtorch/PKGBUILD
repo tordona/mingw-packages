@@ -1,0 +1,253 @@
+# Contributor: Kreijstal <Kreijstal@users.noreply.github.com>
+
+_realname=libtorch
+pkgbase="mingw-w64-${_realname}"
+pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}")
+pkgver=2.15.0
+pkgrel=1
+_srcdir="pytorch-v${pkgver}"
+pkgdesc='C++ frontend for PyTorch (mingw-w64)'
+arch=('any')
+mingw_arch=('ucrt64' 'clang64' 'clangarm64')
+url='https://pytorch.org/'
+msys2_repository_url='https://github.com/pytorch/pytorch'
+license=('spdx:BSD-3-Clause')
+depends=(
+  "${MINGW_PACKAGE_PREFIX}-cc-libs"
+  "${MINGW_PACKAGE_PREFIX}-libwinpthread"
+  "${MINGW_PACKAGE_PREFIX}-omp"
+  "${MINGW_PACKAGE_PREFIX}-openblas"
+  "${MINGW_PACKAGE_PREFIX}-protobuf"
+  "${MINGW_PACKAGE_PREFIX}-sleef"
+)
+makedepends=(
+  "${MINGW_PACKAGE_PREFIX}-benchmark"
+  "${MINGW_PACKAGE_PREFIX}-cc"
+  "${MINGW_PACKAGE_PREFIX}-cmake"
+  "${MINGW_PACKAGE_PREFIX}-eigen3"
+  "${MINGW_PACKAGE_PREFIX}-flatbuffers"
+  "${MINGW_PACKAGE_PREFIX}-fmt"
+  "${MINGW_PACKAGE_PREFIX}-ninja"
+  "${MINGW_PACKAGE_PREFIX}-nlohmann-json"
+  "${MINGW_PACKAGE_PREFIX}-python"
+  "${MINGW_PACKAGE_PREFIX}-python-typing_extensions"
+  "${MINGW_PACKAGE_PREFIX}-python-yaml"
+)
+options=('!strip')
+source=(
+  "https://github.com/pytorch/pytorch/releases/download/v${pkgver}/pytorch-v${pkgver}.tar.gz"
+  '0001-pytorch-use-system-libraries.patch'
+  '0003-pytorch-mingw-port.patch'
+  '0004-third_party-onnx-optional-macro.patch'
+  '0005-fix-build-with-glog-0.7.patch'
+  '0006-define-uint-for-aarch64.patch'
+  '0007-add-missing-includes.patch'
+  '0008-mingw-fix-cpp-extensions.patch'
+  '0009-mingw-leak-pthreadpool-at-process-exit.patch'
+  '0010-mingw-export-aoti-stable-abi-shim.patch'
+)
+noextract=("pytorch-v${pkgver}.tar.gz")
+sha256sums=('d0688c9feb1139c6304675c41f4c5fbb8e5b084f19a83d9f95ddcb10ced9e3e7'
+            '84482c7de408892f446ef5312106d12f00f7930c7bf66710abec8f594d4c73e2'
+            '847ec813556a4c345e4fa336a4fa669400ca336b4e41db02192fd87f14a7826a'
+            'ab4972112b3f3791d113a884ece1ddd1f81a63ac6970df044d0867aa75df2eb4'
+            '3a7d7c0de07cada469abf724ad66bcde60f233e773ae09be877eb13c5014b3b1'
+            'a09716dee7ed8a532c33208291bc4c71885a1b48f4ce075628ccd2993bf4d7b3'
+            'b974b9018fe5a6a99279b379c587ca6db254bebe8a242b4fae1cd37a41af1fee'
+            '9b320667b2cdb037cc8c723ab3d52da805bc9f8d9cecb2e4cadb597c73467e03'
+            'a21b002089435cc71f70cf0cddd1a98ebc07f4d7ccd96778298854a2e3257479'
+            'f5a6dcebd562cee1d1f277bb5cb2806a4c5b5d272960bcd1bc620675b892051d')
+
+apply_patch_with_msg() {
+  for _patch in "$@"; do
+    msg2 "Applying ${_patch}"
+    patch -Np1 --no-backup-if-mismatch -i "${srcdir}/${_patch}"
+  done
+}
+
+prepare() {
+  echo "Extracting pytorch-v${pkgver}.tar.gz ..."
+  bsdtar -xzf "pytorch-v${pkgver}.tar.gz" || true
+
+  cd "${srcdir}/${_srcdir}"
+
+  apply_patch_with_msg \
+    '0001-pytorch-use-system-libraries.patch' \
+    '0003-pytorch-mingw-port.patch' \
+    '0005-fix-build-with-glog-0.7.patch' \
+    '0006-define-uint-for-aarch64.patch' \
+    '0007-add-missing-includes.patch' \
+    '0008-mingw-fix-cpp-extensions.patch' \
+    '0009-mingw-leak-pthreadpool-at-process-exit.patch' \
+    '0010-mingw-export-aoti-stable-abi-shim.patch'
+
+  patch -Np1 --no-backup-if-mismatch -d third_party/onnx -i "${srcdir}/0004-third_party-onnx-optional-macro.patch"
+}
+
+build() {
+  declare -a _cmake_opts=(
+    -GNinja
+    -DCMAKE_INSTALL_PREFIX="${MINGW_PREFIX}"
+    -DPYTORCH_BUILD_VERSION="${pkgver}"
+    -DPYTORCH_BUILD_NUMBER=1
+    -DBUILD_PYTHON=OFF
+    -DBUILD_TEST=OFF
+    -DUSE_CUDA=OFF
+    -DUSE_ROCM=OFF
+    -DUSE_DISTRIBUTED=OFF
+    -DUSE_GFLAGS=OFF
+    -DUSE_GLOG=OFF
+    -DUSE_GLOO=OFF
+    -DUSE_TENSORPIPE=OFF
+    -DUSE_MAGMA=OFF
+    -DUSE_MKLDNN=OFF
+    -DUSE_NNPACK=ON
+    -DUSE_PYTORCH_QNNPACK=ON
+    -DUSE_XNNPACK=ON
+    -DUSE_FBGEMM=ON
+    -DUSE_KINETO=OFF
+    -DUSE_OPENCL=OFF
+    -DUSE_OPENMP=ON
+    -DUSE_NUMA=OFF
+    -DUSE_MPS=OFF
+    -DUSE_XPU=OFF
+    -DUSE_ITT=OFF
+    -DUSE_MIMALLOC=OFF
+    -DUSE_VULKAN=OFF
+    -DUSE_SYSTEM_BENCHMARK=ON
+    -DUSE_SYSTEM_EIGEN_INSTALL=ON
+    -DUSE_SYSTEM_SLEEF=ON
+    -DBUILD_CUSTOM_PROTOBUF=OFF
+    -DCAFFE2_LINK_LOCAL_PROTOBUF=OFF
+    -DBLAS=OpenBLAS
+    -S "${_srcdir}"
+  )
+
+  if check_option "debug" "n"; then
+    _cmake_opts+=("-DCMAKE_BUILD_TYPE=Release")
+  else
+    _cmake_opts+=("-DCMAKE_BUILD_TYPE=Debug")
+  fi
+
+  export OpenBLAS_HOME="$(cygpath -m "${MINGW_PREFIX}")"
+  export OpenBLAS_LIB_NAME='openblas'
+
+  CFLAGS+=" -w"
+  CXXFLAGS+=" -w"
+
+  # Cap parallel jobs on CI runners (16 GB RAM) while keeping full parallelism locally
+  local _build_jobs=()
+  if [[ "${GITHUB_ACTIONS:-}" == "true" || "${CI:-}" == "true" ]]; then
+    _build_jobs=(-j3)
+  fi
+
+  local _stage_dir="${srcdir}/stage-${MSYSTEM}"
+  rm -rf "${_stage_dir}"
+
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
+    cmake -Wno-author \
+      "${_cmake_opts[@]}" \
+      -DBUILD_SHARED_LIBS=ON \
+      -B "build-${MSYSTEM}-shared"
+
+  cmake --build "build-${MSYSTEM}-shared" "${_build_jobs[@]}"
+  DESTDIR="${_stage_dir}" cmake --install "build-${MSYSTEM}-shared"
+  rm -rf "build-${MSYSTEM}-shared"
+
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
+    cmake -Wno-author \
+      "${_cmake_opts[@]}" \
+      -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_C_FLAGS="${CFLAGS} -DAOTI_TORCH_STATIC" \
+      -DCMAKE_CXX_FLAGS="${CXXFLAGS} -DAOTI_TORCH_STATIC" \
+      -B "build-${MSYSTEM}-static"
+
+  # MSYS2's protobuf CMake target injects -DPROTOBUF_USE_DLLS even for static builds
+  sed -i 's/-DPROTOBUF_USE_DLLS//g' "build-${MSYSTEM}-static/build.ninja"
+
+  cmake --build "build-${MSYSTEM}-static" "${_build_jobs[@]}"
+  DESTDIR="${_stage_dir}" cmake --install "build-${MSYSTEM}-static"
+
+  # Merge PyTorch's internal static sub-archives (onnx, XNNPACK, pthreadpool, etc.) into libtorch_cpu.a
+  local _mri="${srcdir}/merge-${MSYSTEM}.mri"
+  local _target_a="${_stage_dir}${MINGW_PREFIX}/lib/libtorch_cpu.a"
+  local _merged_a="${_stage_dir}${MINGW_PREFIX}/lib/libtorch_cpu_merged.a"
+  {
+    echo "CREATE $(cygpath -m "${_merged_a}")"
+    echo "ADDLIB $(cygpath -m "${_target_a}")"
+    for _a in "build-${MSYSTEM}-static"/lib/*.a; do
+      case "$(basename "${_a}")" in
+        *.dll.a|libtorch.a|libtorch_cpu.a|libc10.a) continue ;;
+        *) echo "ADDLIB $(cygpath -m "${_a}")" ;;
+      esac
+    done
+    echo "SAVE"
+    echo "END"
+  } > "${_mri}"
+  ar -M < "${_mri}"
+  mv -f "${_merged_a}" "${_target_a}"
+  rm -f "${_mri}"
+  rm -rf "build-${MSYSTEM}-static"
+}
+
+package() {
+  cp -a "${srcdir}/stage-${MSYSTEM}/." "${pkgdir}/"
+
+  # Move DLLs from lib/ to bin/ per MSYS2 convention
+  install -dm755 "${pkgdir}${MINGW_PREFIX}/bin"
+  for _dll in "${pkgdir}${MINGW_PREFIX}"/lib/*.dll; do
+    if [[ -f "${_dll}" ]]; then
+      mv "${_dll}" "${pkgdir}${MINGW_PREFIX}/bin/"
+    fi
+  done
+
+  # Install C++20 compiler wrapper (includes torch/csrc/api/include and forces -std=c++20)
+  local _base_cxx="g++"
+  local _cxx_lib="-lstdc++"
+  local _omp_lib="-lgomp"
+  if [[ ${MSYSTEM} == CLANG* ]]; then
+    _base_cxx="clang++"
+    _cxx_lib="-lc++"
+    _omp_lib="-lomp"
+  fi
+  install -dm755 "${pkgdir}${MINGW_PREFIX}/bin"
+  cat > "${pkgdir}${MINGW_PREFIX}/bin/libtorch-cxx" << EOF
+#!/usr/bin/env bash
+for _arg in "\$@"; do
+  if [[ "\$_arg" == "-ltorch_cpu" ]]; then
+    exec ${_base_cxx} -I${MINGW_PREFIX}/include/torch/csrc/api/include "\$@" -std=c++20 \
+      \$(pkg-config --static --libs protobuf openblas sleef) ${_omp_lib}
+  fi
+done
+exec ${_base_cxx} -I${MINGW_PREFIX}/include/torch/csrc/api/include "\$@" -std=c++20
+EOF
+  chmod 755 "${pkgdir}${MINGW_PREFIX}/bin/libtorch-cxx"
+
+  # Generate libtorch.pc with C++ stdlib for pkg-config consumers
+  install -dm755 "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig"
+  cat > "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/libtorch.pc" << EOF
+prefix=${MINGW_PREFIX}
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: libtorch
+Description: C++ frontend for PyTorch
+Version: ${pkgver}
+Requires.private: protobuf openblas sleef
+Libs: -L\${libdir} -ltorch -ltorch_cpu -lc10
+Libs.private: ${_cxx_lib} ${_omp_lib} -lpthread
+Cflags: -I\${includedir} -I\${includedir}/torch/csrc/api/include
+EOF
+
+  # Fix CMake files
+  local PREFIX_WIN=$(cygpath -wm "${MINGW_PREFIX}")
+  for _f in "${pkgdir}${MINGW_PREFIX}"/share/cmake/Torch/*.cmake "${pkgdir}${MINGW_PREFIX}"/share/cmake/Caffe2/*.cmake; do
+    if [[ -f "${_f}" ]]; then
+      sed -e "s|${PREFIX_WIN}|\$\{_IMPORT_PREFIX\}|g" -i "${_f}"
+    fi
+  done
+
+  install -Dm644 "${srcdir}/${_srcdir}/LICENSE" \
+    "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}/LICENSE"
+}
