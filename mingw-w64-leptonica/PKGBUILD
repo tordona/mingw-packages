@@ -59,7 +59,13 @@ prepare() {
 }
 
 build() {
-  declare -a _extra_config
+  declare -a _extra_config=(
+    -G"Ninja"
+    -DCMAKE_INSTALL_PREFIX=${MINGW_PREFIX}
+    -DSW_BUILD=OFF
+    -DSTRICT_CONF=ON
+    -S "${_realname}-${pkgver}"
+  )
   if check_option "debug" "n"; then
     _extra_config+=("-DCMAKE_BUILD_TYPE=Release")
   else
@@ -69,28 +75,34 @@ build() {
   MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
     cmake \
     -Wno-author \
-    -G"Ninja" \
-    -DCMAKE_INSTALL_PREFIX=${MINGW_PREFIX} \
+    "${_extra_config[@]}" \
     -DCMAKE_DLL_NAME_WITH_SOVERSION=ON \
     -DBUILD_SHARED_LIBS=ON \
     -DBUILD_PROG=ON \
-    -DSW_BUILD=OFF \
-    -DSTRICT_CONF=ON \
-    "${_extra_config[@]}" \
-    -S "${_realname}-${pkgver}" \
-    -B build-${MSYSTEM}
+    -B build-${MSYSTEM}-shared
 
-  cmake --build build-${MSYSTEM}
+  cmake --build build-${MSYSTEM}-shared
+
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
+    cmake \
+    -Wno-author \
+    "${_extra_config[@]}" \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DBUILD_PROG=OFF \
+    -B build-${MSYSTEM}-static
+
+  cmake --build build-${MSYSTEM}-static
 }
 
 check() {
-  cd "${srcdir}/build-${MSYSTEM}"
+  cd "${srcdir}/build-${MSYSTEM}-shared"
 
   #ctest
 }
 
 package() {
-  DESTDIR="${pkgdir}" cmake --install "build-${MSYSTEM}"
+  DESTDIR="${pkgdir}" cmake --install "build-${MSYSTEM}-shared"
+  DESTDIR="${pkgdir}" cmake --install "build-${MSYSTEM}-static"
 
   install -Dm644 "${srcdir}/${_realname}-${pkgver}/leptonica-license.txt" \
     "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}/LICENSE"
