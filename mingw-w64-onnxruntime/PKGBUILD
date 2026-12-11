@@ -1,0 +1,273 @@
+# Maintainer: tordona
+
+_realname=onnxruntime
+pkgbase="mingw-w64-${_realname}"
+pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}")
+pkgver=1.32.0
+pkgrel=1
+pkgdesc='Cross-platform, high performance ML inferencing and training accelerator (mingw-w64)'
+arch=('any')
+mingw_arch=('ucrt64' 'clang64' 'clangarm64')
+url='https://onnxruntime.ai/'
+msys2_repository_url='https://github.com/microsoft/onnxruntime'
+license=('spdx:MIT')
+depends=(
+  "${MINGW_PACKAGE_PREFIX}-abseil-cpp"
+  "${MINGW_PACKAGE_PREFIX}-cc-libs"
+  "${MINGW_PACKAGE_PREFIX}-libwinpthread"
+  "${MINGW_PACKAGE_PREFIX}-protobuf"
+  "${MINGW_PACKAGE_PREFIX}-re2"
+)
+makedepends=(
+  "${MINGW_PACKAGE_PREFIX}-cc"
+  "${MINGW_PACKAGE_PREFIX}-cmake"
+  "${MINGW_PACKAGE_PREFIX}-eigen3"
+  "${MINGW_PACKAGE_PREFIX}-ninja"
+  "${MINGW_PACKAGE_PREFIX}-nlohmann-json"
+  "${MINGW_PACKAGE_PREFIX}-python"
+  "git"
+  "patch"
+)
+options=('!strip')
+source=("https://github.com/microsoft/onnxruntime/archive/refs/tags/v${pkgver}/${_realname}-${pkgver}.tar.gz")
+sha256sums=('8bb6dde72d89509b8c014a440bf113505d86af99e8f143da3de1a3feb8132561')
+
+prepare() {
+  cd "${srcdir}/${_realname}-${pkgver}"
+
+  # 1. Guard MSVC /DELAYLOAD link option on INTERFACE static target in onnxruntime.cmake,
+  #    and skip building onnxruntime_providers_shared.dll in static builds
+  sed -i 's/if (WIN32 AND NOT CMAKE_CXX_STANDARD_LIBRARIES MATCHES kernel32.lib)/if (WIN32 AND MSVC AND onnxruntime_BUILD_SHARED_LIB AND NOT CMAKE_CXX_STANDARD_LIBRARIES MATCHES kernel32.lib)/' \
+    cmake/onnxruntime.cmake
+  sed -i 's/if (NOT onnxruntime_MINIMAL_BUILD AND NOT onnxruntime_EXTENDED_MINIMAL_BUILD/if (onnxruntime_BUILD_SHARED_LIB AND NOT onnxruntime_MINIMAL_BUILD AND NOT onnxruntime_EXTENDED_MINIMAL_BUILD/' \
+    cmake/onnxruntime_providers_cpu.cmake
+
+  # 2. Replace MSVC-only /Zc:char8_t- flag under if(WIN32) in onnxruntime_common.cmake
+  sed -i 's|target_compile_options(onnxruntime_common PRIVATE "/Zc:char8_t-")|target_compile_options(onnxruntime_common PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/Zc:char8_t-> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-char8_t>)|' \
+    cmake/onnxruntime_common.cmake
+
+  # 3. Allow MSYS2's newer abseil-cpp version in FetchContent find_package()
+  #    (keep flatbuffers pinned to bundled 23.5.x due to static_assert in pre-generated .fbs.h headers)
+  sed -i 's/FIND_PACKAGE_ARGS 20250814 NAMES absl/FIND_PACKAGE_ARGS NAMES absl/' \
+    cmake/external/abseil-cpp.cmake
+
+  # 4. Guard MSVC-only warning/archiver/exception flags (/wd*, /w15038, /EHsc, -IGNORE:4221) under if(MSVC),
+  #    and match Windows uppercase ARM64/AMD64 CMAKE_SYSTEM_PROCESSOR in MLAS GNU/Clang assembly selection
+  sed -i '/^set(ORT_WARNING_FLAGS)$/{n;s/^if (WIN32)$/if (MSVC)/;}' \
+    cmake/CMakeLists.txt
+  sed -i 's/^if (WIN32)$/if (WIN32 AND MSVC)/; s/\^arm64\.\*/^(arm64|ARM64).*/; s/\^(x86_64|amd64)\$/^(x86_64|amd64|AMD64)$/' \
+    cmake/onnxruntime_mlas.cmake
+  sed -i 's/^if (WIN32)$/if (WIN32 AND MSVC)/' \
+    cmake/onnxruntime_graph.cmake
+
+  # 5. Include <arm_neon.h> / <immintrin.h> on MinGW (_WIN32 without _MSC_VER) in mlasi.h
+  sed -i '/#include <intrin.h>/{n;s/^#else$/#endif\n#if !defined(_MSC_VER)/;}' \
+    onnxruntime/core/mlas/lib/mlasi.h
+
+  # 6. Use _aligned_malloc / _aligned_free on all _WIN32 (UCRT has no posix_memalign)
+  sed -i 's/^#ifdef _MSC_VER$/#ifdef _WIN32/' \
+    onnxruntime/core/mlas/lib/mlasi.h \
+    onnxruntime/core/mlas/lib/platform.cpp
+
+  # 7. Define HRESULT before standalone <winerror.h> on MinGW without pulling in <windows.h> macros
+  sed -i 's|#include <winerror.h>|#ifndef _HRESULT_DEFINED\n#define _HRESULT_DEFINED\ntypedef long HRESULT;\n#endif\n#include <winerror.h>|' \
+    include/onnxruntime/core/common/status.h
+
+  # 8. Fix missing headers/dummy EtwSink when ETW_TRACE_LOGGING_SUPPORTED is unset on MinGW,
+  #    add <share.h> and undef wingdi ERROR macro in env.cc, cast GetProcAddress FARPROC to void*,
+  #    and replace MSVC i64 literal suffix in env_time.cc
+  sed -i 's|#include "core/common/logging/severity.h"|#include <cstdint>\n#include <functional>\n#include "core/common/logging/isink.h"\n#include "core/common/logging/severity.h"|; s|class EtwRegistrationManager {|class EtwSink : public ISink {\n public:\n  EtwSink() : ISink(SinkType::EtwSink) {}\n private:\n  void SendImpl(const Timestamp\&, const std::string\&, const Capture\&) override {}\n};\nclass EtwRegistrationManager {|' \
+    onnxruntime/core/platform/windows/logging/etw_sink.h
+  sed -i 's/116444736000000000i64/116444736000000000LL/g' \
+    onnxruntime/core/platform/windows/env_time.cc
+  sed -i 's|#include <io.h>|#include <io.h>\n#include <share.h>|; s|#include <wil/Resource.h>|#include <wil/Resource.h>\n#undef ERROR|' \
+    onnxruntime/core/platform/windows/env.cc
+  sed -i 's|symbol = GetProcAddress(modules\[i\], name);|symbol = reinterpret_cast<void*>(GetProcAddress(modules[i], name));|; s|\*symbol = ::GetProcAddress(reinterpret_cast<HMODULE>(handle), symbol_name\.c_str());|\*symbol = reinterpret_cast<void*>(::GetProcAddress(reinterpret_cast<HMODULE>(handle), symbol_name.c_str()));|' \
+    onnxruntime/core/platform/windows/env.cc
+
+  # 9. Provide minimal no-op <TraceLoggingProvider.h> and <winmeta.h> stubs (not shipped in mingw-w64 headers)
+  mkdir -p "${srcdir}/mingw-stubs"
+  cat > "${srcdir}/mingw-stubs/winmeta.h" << 'EOF'
+#pragma once
+#ifndef WINEVENT_LEVEL_LOG_ALWAYS
+#define WINEVENT_LEVEL_LOG_ALWAYS 0x0
+#define WINEVENT_LEVEL_CRITICAL   0x1
+#define WINEVENT_LEVEL_ERROR      0x2
+#define WINEVENT_LEVEL_WARNING    0x3
+#define WINEVENT_LEVEL_INFO       0x4
+#define WINEVENT_LEVEL_VERBOSE    0x5
+#endif
+EOF
+  cat > "${srcdir}/mingw-stubs/TraceLoggingProvider.h" << 'EOF'
+#pragma once
+#include <windows.h>
+#include <evntprov.h>
+typedef const void* TraceLoggingHProvider;
+#define TRACELOGGING_DECLARE_PROVIDER(handleName) extern const TraceLoggingHProvider handleName
+#define TRACELOGGING_DEFINE_PROVIDER(handleName, providerName, providerId, ...) \
+  const TraceLoggingHProvider handleName = 0
+#define TraceLoggingOptionGroup(...) 0
+#define TraceLoggingRegister(hProvider) ((HRESULT)0)
+#define TraceLoggingRegisterEx(hProvider, pEnableCallback, pCallbackContext) \
+  ((void)(hProvider), (void)(pEnableCallback), (void)(pCallbackContext), (HRESULT)0)
+#define TraceLoggingUnregister(hProvider) ((void)(hProvider))
+#define TraceLoggingWrite(hProvider, eventName, ...) ((void)(hProvider), (void)(eventName))
+EOF
+
+  # 10. Place C++ [[nodiscard]] attribute before SAL annotations in ort_apis.h, use .c_str() for wstring fstreams under libc++,
+  #     and suppress startup stderr warning when built with onnxruntime_ENABLE_CPUINFO=OFF (!CPUINFO_SUPPORTED)
+  sed -i 's/_Check_return_ _Ret_notnull_ \[\[nodiscard\]\]/[[nodiscard]] _Check_return_ _Ret_notnull_/' \
+    onnxruntime/core/session/ort_apis.h
+  sed -i 's/if_stream(config_file_)/if_stream(config_file_.c_str())/; s/of_stream(config_file_)/of_stream(config_file_.c_str())/; s/std::ifstream f(config_file)/std::ifstream f(config_file.c_str())/' \
+    onnxruntime/core/framework/allocation_planner.cc
+  sed -i 's/#if !defined(__wasm__)/#if !defined(__wasm__) \&\& defined(CPUINFO_SUPPORTED)/' \
+    onnxruntime/core/common/cpuid_info_vendor.cc
+}
+
+build() {
+  local _build_jobs=()
+  if [[ "${GITHUB_ACTIONS:-}" == "true" || "${CI:-}" == "true" ]]; then
+    _build_jobs=(-j3)
+  fi
+
+  local _stage_dir="${srcdir}/stage-${MSYSTEM}"
+  rm -rf "${_stage_dir}"
+
+  declare -a _cmake_opts=(
+    -GNinja
+    -DCMAKE_INSTALL_PREFIX="${MINGW_PREFIX}"
+    -DCMAKE_SYSTEM_PROCESSOR="${CARCH}"
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF
+    -DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS
+    -DCMAKE_DISABLE_FIND_PACKAGE_ONNX=ON
+    -DCMAKE_DISABLE_FIND_PACKAGE_onnx=ON
+    -DCMAKE_DISABLE_FIND_PACKAGE_Flatbuffers=ON
+    -DCMAKE_DISABLE_FIND_PACKAGE_flatbuffers=ON
+    -DFLATBUFFERS_BUILD_FLATC=OFF
+    -DFLATBUFFERS_INSTALL=OFF
+    -DONNX_CUSTOM_PROTOC_EXECUTABLE="$(cygpath -m "${MINGW_PREFIX}/bin/protoc.exe")"
+    -Donnxruntime_BUILD_SHARED_LIB=OFF
+    -Donnxruntime_ENABLE_PYTHON=OFF
+    -Donnxruntime_BUILD_UNIT_TESTS=OFF
+    -Donnxruntime_BUILD_BENCHMARKS=OFF
+    -Donnxruntime_USE_FULL_PROTOBUF=ON
+    -Donnxruntime_ENABLE_CPUINFO=OFF
+    -Donnxruntime_USE_TELEMETRY=OFF
+    -Donnxruntime_DISABLE_DEVICE_DISCOVERY=ON
+    -Donnxruntime_ENABLE_DELAY_LOADING_WIN_DLLS=OFF
+    -Donnxruntime_DISABLE_CONTRIB_OPS=OFF
+    -Donnxruntime_DISABLE_RTTI=ON
+    -Donnxruntime_DISABLE_EXCEPTIONS=OFF
+    -Donnxruntime_ENABLE_LTO=OFF
+    -Donnxruntime_RUN_ONNX_TESTS=OFF
+    -Donnxruntime_GENERATE_TEST_REPORTS=OFF
+    -S "${_realname}-${pkgver}/cmake"
+  )
+
+  if check_option "debug" "n"; then
+    _cmake_opts+=("-DCMAKE_BUILD_TYPE=Release")
+  else
+    _cmake_opts+=("-DCMAKE_BUILD_TYPE=Debug")
+  fi
+
+  local _mingw_compat="-w -fms-extensions -DNOMINMAX -DNOGDI -DWIN32_LEAN_AND_MEAN"
+  _mingw_compat+=" -DInterlockedIncrementNoFence=InterlockedIncrement"
+  _mingw_compat+=" -DInterlockedDecrementNoFence=InterlockedDecrement"
+  _mingw_compat+=" -DInterlockedExchangeNoFence=InterlockedExchange"
+  _mingw_compat+=" -I$(cygpath -m "${srcdir}/mingw-stubs")"
+  CFLAGS+=" ${_mingw_compat}"
+  CXXFLAGS+=" ${_mingw_compat}"
+
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
+    cmake -Wno-author \
+      "${_cmake_opts[@]}" \
+      -B "build-${MSYSTEM}-static"
+
+  # MSYS2's protobuf CMake target injects -DPROTOBUF_USE_DLLS even for static builds
+  sed -i 's/-DPROTOBUF_USE_DLLS//g; s/ -Werror\b//g' "build-${MSYSTEM}-static/build.ninja"
+
+  cmake --build "build-${MSYSTEM}-static" "${_build_jobs[@]}"
+  DESTDIR="${_stage_dir}" cmake --install "build-${MSYSTEM}-static"
+
+  # Merge ONNX Runtime's internal static libraries (excluding system/test/protoc archives)
+  local _mri="${srcdir}/merge-${MSYSTEM}.mri"
+  local _merged_a="${_stage_dir}${MINGW_PREFIX}/lib/libonnxruntime_merged.a"
+  local _target_a="${_stage_dir}${MINGW_PREFIX}/lib/libonnxruntime.a"
+  install -dm755 "${_stage_dir}${MINGW_PREFIX}/lib"
+  {
+    echo "CREATE $(cygpath -m "${_merged_a}")"
+    while IFS= read -r -d '' _a; do
+      case "$(basename "${_a}")" in
+        *.dll.a|*test*.a|*benchmark*.a|libprotoc*.a|libprotobuf*.a|libabsl_*.a|libre2*.a)
+          continue
+          ;;
+        *)
+          echo "ADDLIB $(cygpath -m "${_a}")"
+          ;;
+      esac
+    done < <(find "build-${MSYSTEM}-static" -type f -name '*.a' -print0)
+    echo "SAVE"
+    echo "END"
+  } > "${_mri}"
+  ar -M < "${_mri}"
+  mv -f "${_merged_a}" "${_target_a}"
+  rm -f "${_mri}"
+  # Remove unmerged component archives, CMake exports referencing them, and bundled flatbuffers artifacts
+  rm -f "${_stage_dir}${MINGW_PREFIX}"/lib/{libonnxruntime_*.a,libmodel_package.a,libflatbuffers.a}
+  rm -rf "${_stage_dir}${MINGW_PREFIX}"/{include/flatbuffers,lib/cmake,lib/pkgconfig/flatbuffers.pc,bin/flatc*}
+  rm -rf "build-${MSYSTEM}-static"
+}
+
+package() {
+  cp -a "${srcdir}/stage-${MSYSTEM}/." "${pkgdir}/"
+
+  # Static INTERFACE target does not install PUBLIC_HEADER automatically;
+  # install session C/C++ API headers directly into include/ and include/onnxruntime/
+  install -dm755 "${pkgdir}${MINGW_PREFIX}/include/onnxruntime"
+  install -Dm644 "${srcdir}/${_realname}-${pkgver}"/include/onnxruntime/core/session/*.{h,inc} \
+    "${pkgdir}${MINGW_PREFIX}/include/onnxruntime/"
+  cp -rn "${pkgdir}${MINGW_PREFIX}/include/onnxruntime/." \
+    "${pkgdir}${MINGW_PREFIX}/include/"
+
+  local _base_cc="gcc"
+  local _cxx_lib="-lstdc++"
+  if [[ ${MSYSTEM} == CLANG* ]]; then
+    _base_cc="clang"
+    _cxx_lib="-lc++"
+  fi
+
+  # Linker wrapper for FFmpeg (--ld=onnxruntime-ld): FFmpeg checks libonnxruntime with
+  # `require` (not pkg-config), so append static transitive deps (protobuf/abseil/re2/libc++)
+  # dynamically via pkg-config only when -lonnxruntime is being linked.
+  install -dm755 "${pkgdir}${MINGW_PREFIX}/bin"
+  cat > "${pkgdir}${MINGW_PREFIX}/bin/onnxruntime-ld" << EOF
+#!/usr/bin/env bash
+for _arg in "\$@"; do
+  if [[ "\$_arg" == "-lonnxruntime" ]]; then
+    exec ${_base_cc} "\$@" \$(pkg-config --static --libs libonnxruntime)
+  fi
+done
+exec ${_base_cc} "\$@"
+EOF
+  chmod 755 "${pkgdir}${MINGW_PREFIX}/bin/onnxruntime-ld"
+
+  install -dm755 "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig"
+  cat > "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/libonnxruntime.pc" << EOF
+prefix=${MINGW_PREFIX}
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: libonnxruntime
+Description: ONNX Runtime C/C++ inference engine
+Version: ${pkgver}
+Requires.private: protobuf re2
+Libs: -L\${libdir} -lonnxruntime
+Libs.private: ${_cxx_lib} -lshell32 -ldbghelp -ladvapi32 -lpthread
+Cflags: -I\${includedir}
+EOF
+
+  install -Dm644 "${srcdir}/${_realname}-${pkgver}/LICENSE" \
+    "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}/LICENSE"
+}
