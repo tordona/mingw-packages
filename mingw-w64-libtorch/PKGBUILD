@@ -195,13 +195,19 @@ package() {
   install -dm755 "${pkgdir}${MINGW_PREFIX}/bin"
   cat > "${pkgdir}${MINGW_PREFIX}/bin/libtorch-cxx" << EOF
 #!/usr/bin/env bash
+_extra_flags=()
 for _arg in "\$@"; do
-  if [[ "\$_arg" == "-ltorch_cpu" ]]; then
-    exec ${_base_cxx} -I${MINGW_PREFIX}/include/torch/csrc/api/include "\$@" -std=c++20 \
-      \$(pkg-config --static --libs protobuf openblas sleef) ${_omp_lib}
-  fi
+  case "\$_arg" in
+    *dnn_backend_torch.cpp)
+      _extra_flags+=(-DAVUTIL_HWCONTEXT_CUDA_H -DAVUTIL_HWCONTEXT_CUDA_INTERNAL_H)
+      ;;
+    -ltorch_cpu)
+      exec ${_base_cxx} -I${MINGW_PREFIX}/include/torch/csrc/api/include "\${_extra_flags[@]}" "\$@" -std=c++20 \
+        \$(pkg-config --static --libs protobuf openblas sleef) ${_omp_lib}
+      ;;
+  esac
 done
-exec ${_base_cxx} -I${MINGW_PREFIX}/include/torch/csrc/api/include "\$@" -std=c++20
+exec ${_base_cxx} -I${MINGW_PREFIX}/include/torch/csrc/api/include "\${_extra_flags[@]}" "\$@" -std=c++20
 EOF
   chmod 755 "${pkgdir}${MINGW_PREFIX}/bin/libtorch-cxx"
 
