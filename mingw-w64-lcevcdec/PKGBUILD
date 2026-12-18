@@ -1,0 +1,87 @@
+# Maintainer: tordona
+
+_realname=LCEVCdec
+pkgbase=mingw-w64-${_realname}
+pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
+pkgver=4.3.2
+pkgrel=1
+pkgdesc='MPEG-5 Part 2 Low Complexity Enhancement Video Coding (LCEVC)'
+arch=('any')
+mingw_arch=('ucrt64' 'clang64' 'clangarm64')
+url='https://github.com/v-novaltd/LCEVCdec/'
+license=('spdx:BSD-3-Clause-Clear')
+depends=(
+  "${MINGW_PACKAGE_PREFIX}-cc-libs"
+)
+makedepends=(
+  "${MINGW_PACKAGE_PREFIX}-cc"
+  "${MINGW_PACKAGE_PREFIX}-cmake"
+  "${MINGW_PACKAGE_PREFIX}-ninja"
+  "${MINGW_PACKAGE_PREFIX}-python"
+  "${MINGW_PACKAGE_PREFIX}-range-v3"
+)
+source=("https://github.com/v-novaltd/${_realname}/archive/${pkgver}/${_realname}-${pkgver}.tar.gz")
+sha256sums=('57e8d4668a6c619338152986361a9cf9175aa7031c686b7c72c81cd30ade5c32')
+
+prepare() {
+  cd "${srcdir}/${_realname}-${pkgver}"
+
+  # Only create ARM64 shims when targeting aarch64
+  if [[ "${CARCH}" == "aarch64" ]]; then
+    mkdir -p "${srcdir}/shim-${MSYSTEM}"
+
+    cat << 'EOF' > "${srcdir}/shim-${MSYSTEM}/immintrin.h"
+#pragma once
+#include <windows.h>
+#ifndef _mm_pause
+#define _mm_pause() YieldProcessor()
+#endif
+#ifndef __rdtsc
+#define __rdtsc() __builtin_readcyclecounter()
+#endif
+EOF
+
+    cat << 'EOF' > "${srcdir}/shim-${MSYSTEM}/arm64_neon.h"
+#pragma once
+#include <arm_neon.h>
+EOF
+  fi
+}
+
+build() {
+  mkdir -p "${srcdir}/build-${MSYSTEM}" && cd "${srcdir}/build-${MSYSTEM}"
+
+  local -a _c_extra_flags=()
+  local -a _cxx_extra_flags=()
+  if [[ "${CARCH}" == "aarch64" ]]; then
+    local _shim_dir
+    _shim_dir="$(cygpath -m "${srcdir}/shim-${MSYSTEM}")"
+    _c_extra_flags+=("-I${_shim_dir}")
+    _cxx_extra_flags+=("-I${_shim_dir}" "-include" "arm_neon.h")
+  fi
+
+  CFLAGS+=" -include errno.h"
+  CXXFLAGS+=" -include errno.h -include cstdlib"
+
+  if (( ${#_c_extra_flags[@]} )); then
+    CFLAGS+=" ${_c_extra_flags[*]}"
+  fi
+  if (( ${#_cxx_extra_flags[@]} )); then
+    CXXFLAGS+=" ${_cxx_extra_flags[*]}"
+  fi
+
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
+    "${MINGW_PREFIX}"/bin/cmake.exe \
+      -GNinja \
+      -DCMAKE_INSTALL_PREFIX="${MINGW_PREFIX}" \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_SHARED_LIBS=OFF \
+      "../${_realname}-${pkgver}"
+
+  "${MINGW_PREFIX}"/bin/cmake.exe --build .
+}
+
+package() {
+  cd "${srcdir}/build-${MSYSTEM}"
+  DESTDIR="${pkgdir}" "${MINGW_PREFIX}"/bin/cmake.exe --install .
+}
