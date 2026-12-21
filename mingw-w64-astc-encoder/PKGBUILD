@@ -1,0 +1,86 @@
+_realname=astc-encoder
+pkgbase=mingw-w64-${_realname}
+pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}")
+pkgver=5.7.1
+pkgrel=1
+pkgdesc="The Arm ASTC Encoder, a compressor command line tool and codec library for the Adaptive Scalable Texture Compression image format"
+arch=('any')
+mingw_arch=('ucrt64' 'clang64' 'clangarm64' 'mingw64')
+url='https://github.com/ARM-software/astc-encoder/'
+license=('spdx:Apache-2.0')
+depends=(
+  "${MINGW_PACKAGE_PREFIX}-cc-libs"
+)
+makedepends=(
+  "${MINGW_PACKAGE_PREFIX}-cc"
+  "${MINGW_PACKAGE_PREFIX}-cmake"
+  "${MINGW_PACKAGE_PREFIX}-ninja"
+)
+source=("https://github.com/ARM-software/${_realname}/archive/${pkgver}/${_realname}-${pkgver}.tar.gz")
+sha256sums=('37ff3928c4c156fb3ac0d1adb5df144ff9c5cdbc8a8e1ffeb20229cc7f35c767')
+
+prepare() {
+  cd "${srcdir}/${_realname}-${pkgver}"
+  # Disable LTO (-flto) so libastcenc.a contains standard COFF objects instead of LLVM bitcode
+  sed -i 's/INTERPROCEDURAL_OPTIMIZATION_RELEASE True/INTERPROCEDURAL_OPTIMIZATION_RELEASE False/' Source/cmake_core.cmake
+}
+
+build() {
+  local -a common_config=(
+    -GNinja
+    -DCMAKE_INSTALL_PREFIX="${MINGW_PREFIX}"
+    -DCMAKE_BUILD_TYPE=Release
+    -DASTCENC_SHAREDLIB=OFF
+    -DASTCENC_CLI=ON
+    -DCMAKE_EXE_LINKER_FLAGS="-static"
+  )
+
+  if [[ "${CARCH}" == "aarch64" ]]; then
+    common_config+=(-DASTCENC_ISA_NEON=ON)
+  else
+    common_config+=(-DASTCENC_ISA_SSE41=ON)
+  fi
+
+  mkdir -p "${srcdir}/build-${MSYSTEM}" && cd "${srcdir}/build-${MSYSTEM}"
+
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
+    cmake \
+      "${common_config[@]}" \
+      ../${_realname}-${pkgver}
+
+  cmake --build .
+}
+
+package() {
+  local _isa="sse4.1"
+  if [[ "${CARCH}" == "aarch64" ]]; then
+    _isa="neon"
+  fi
+
+  cd "${srcdir}/build-${MSYSTEM}"
+  DESTDIR="${pkgdir}" cmake --install .
+
+  install -Dm644 "${srcdir}/${_realname}-${pkgver}/Source/astcenc.h" \
+    "${pkgdir}${MINGW_PREFIX}/include/astcenc/astcenc.h"
+
+  install -Dm644 "${srcdir}/build-${MSYSTEM}/Source/libastcenc-${_isa}-static.a" \
+    "${pkgdir}${MINGW_PREFIX}/lib/libastcenc.a"
+
+  install -d "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig"
+  cat << EOF > "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/astcenc.pc"
+prefix=${MINGW_PREFIX}
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: astcenc
+Description: ${pkgdesc}
+Version: ${pkgver}
+Libs: -L\${libdir} -lastcenc
+Libs.private: -lstdc++ -lm
+Cflags: -I\${includedir}
+EOF
+
+  install -Dm644 "${srcdir}/${_realname}-${pkgver}/LICENSE.txt" \
+    "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}/LICENSE"
+}
